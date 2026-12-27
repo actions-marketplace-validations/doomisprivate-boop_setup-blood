@@ -1,0 +1,91 @@
+name: setup-blood
+author: doomisprivate-boop
+description: >-
+  Cross-platform GitHub Action for the Blood compiler toolchain (macOS arm64,
+  Linux x86_64/arm64, Windows x86_64) with SHA-256 verification and v1 package caching.
+branding:
+  icon: droplet
+  color: red
+
+inputs:
+  version:
+    description: >-
+      Blood compiler version to install (X.Y.Z without leading 'v', or 'latest').
+      When omitted, reads `toolchain:` from `workspace.blood` or `package.blood`
+      in `working-directory` and fails if no pin is found.
+    required: false
+    default: ''
+  repo:
+    description: "GitHub repository hosting Blood releases (`owner/repo`)."
+    required: false
+    default: 'anomalyco/blood'
+  token:
+    description: "Optional GitHub token for GitHub API rate limits and private release downloads."
+    required: false
+    default: ''
+  cache:
+    description: "Cache the installed Blood toolchain and v1 package cache (`'true'` or `'false'`)."
+    required: false
+    default: 'true'
+  working-directory:
+    description: "Directory to inspect for `workspace.blood` / `package.blood` and `package.lock`."
+    required: false
+    default: '.'
+
+outputs:
+  version:
+    description: "Resolved Blood compiler version (X.Y.Z)."
+    value: ${{ steps.resolve.outputs.version }}
+  host:
+    description: "Resolved host triple (macos-arm64, linux-x86_64, linux-arm64, windows-x86_64)."
+    value: ${{ steps.resolve.outputs.host }}
+  bin-dir:
+    description: "Directory added to PATH containing the `blood` executable."
+    value: ${{ steps.install.outputs.bin-dir }}
+  cache-hit:
+    description: "Whether the toolchain was restored from GitHub Actions cache."
+    value: ${{ steps.cache-toolchain.outputs.cache-hit }}
+
+runs:
+  using: composite
+  steps:
+    - name: Resolve Blood toolchain version and host
+      id: resolve
+      shell: bash
+      env:
+        INPUT_VERSION: ${{ inputs.version }}
+        INPUT_REPO: ${{ inputs.repo }}
+        INPUT_TOKEN: ${{ inputs.token }}
+        INPUT_WORKDIR: ${{ inputs.working-directory }}
+        GITHUB_TOKEN: ${{ inputs.token || github.token }}
+      run: node "${GITHUB_ACTION_PATH}/src/resolve.mjs"
+
+    - name: Cache Blood toolchain
+      id: cache-toolchain
+      if: inputs.cache == 'true'
+      uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+      with:
+        path: ${{ steps.resolve.outputs.toolchain-dir }}
+        key: setup-blood-toolchain-v1-${{ steps.resolve.outputs.host }}-${{ inputs.repo }}-${{ steps.resolve.outputs.version }}
+
+    - name: Cache Blood packages (v1)
+      if: inputs.cache == 'true' && hashFiles(format('{0}/**/package.lock', inputs.working-directory)) != ''
+      uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+      with:
+        path: ${{ steps.resolve.outputs.pkg-cache-dir }}
+        key: setup-blood-pkgs-v1-${{ steps.resolve.outputs.host }}-${{ steps.resolve.outputs.version }}-${{ hashFiles(format('{0}/**/package.lock', inputs.working-directory)) }}
+        restore-keys: |
+          setup-blood-pkgs-v1-${{ steps.resolve.outputs.host }}-${{ steps.resolve.outputs.version }}-
+
+    - name: Install Blood toolchain
+      id: install
+      shell: bash
+      env:
+        BLOOD_VERSION: ${{ steps.resolve.outputs.version }}
+        BLOOD_HOST: ${{ steps.resolve.outputs.host }}
+        BLOOD_TOOLCHAIN_DIR: ${{ steps.resolve.outputs.toolchain-dir }}
+        BLOOD_ROOT_DIR: ${{ steps.resolve.outputs.root-dir }}
+        BLOOD_TOOLCHAIN_REPO: ${{ inputs.repo }}
+        EXPLICIT_VERSION: ${{ steps.resolve.outputs.explicit }}
+        GITHUB_TOKEN: ${{ inputs.token || github.token }}
+      run: node "${GITHUB_ACTION_PATH}/src/install.mjs"

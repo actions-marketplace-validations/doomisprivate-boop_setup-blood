@@ -1,0 +1,93 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions: { contents: read }
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  unit-tests:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - run: node --test test/*.test.mjs
+
+  integration:
+    needs: unit-tests
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+
+      - name: Install Blood 0.0.24
+        id: pinned
+        uses: ./
+        with:
+          version: '0.0.24'
+
+      - name: Verify outputs and check a new project
+        env:
+          VERSION: ${{ steps.pinned.outputs.version }}
+          HOST_TRIPLE: ${{ steps.pinned.outputs.host }}
+          BIN_DIR: ${{ steps.pinned.outputs.bin-dir }}
+        run: |
+          test "$VERSION" = '0.0.24'
+          test -n "$HOST_TRIPLE"
+          test -n "$BIN_DIR"
+          blood --version 2>&1 | grep -F -- "$VERSION"
+          blood new smoke
+          cd smoke
+          blood check
+
+      - name: Test the new project on Unix
+        if: runner.os != 'Windows'
+        working-directory: smoke
+        run: blood test
+
+      - name: Verify manifest toolchain pin detection
+        run: |
+          mkdir -p pin-check
+          printf 'Workspace { toolchain: "0.0.24", members: [] }\n' > pin-check/workspace.blood
+
+      - name: Install from manifest pin
+        id: pinned-manifest
+        uses: ./
+        with:
+          working-directory: pin-check
+
+      - name: Assert manifest-resolved version
+        env:
+          VERSION: ${{ steps.pinned-manifest.outputs.version }}
+        run: test "$VERSION" = '0.0.24'
+
+      - name: Resolve the latest Blood release
+        id: latest
+        uses: ./
+        with:
+          version: 'latest'
+          cache: 'false'
+
+      - name: Verify the latest compiler
+        env:
+          VERSION: ${{ steps.latest.outputs.version }}
+        run: |
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          blood --version 2>&1 | grep -F -- "$VERSION"
