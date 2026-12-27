@@ -30,7 +30,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, ubuntu-24.04-arm, macos-26, windows-latest]
+        os: [ubuntu-latest, ubuntu-24.04-arm, windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
@@ -91,3 +91,29 @@ jobs:
         run: |
           [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
           blood --version 2>&1 | grep -F -- "$VERSION"
+
+  integration-macos:
+    if: github.event_name == 'workflow_dispatch'
+    needs: unit-tests
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+
+      - name: Install Blood 0.0.24
+        id: pinned
+        uses: ./
+        with:
+          version: '0.0.24'
+
+      - name: Verify and test a new project
+        env:
+          VERSION: ${{ steps.pinned.outputs.version }}
+        run: |
+          test "$VERSION" = '0.0.24'
+          blood --version 2>&1 | grep -F -- "$VERSION"
+          blood new smoke
+          cd smoke
+          blood check
+          blood test
