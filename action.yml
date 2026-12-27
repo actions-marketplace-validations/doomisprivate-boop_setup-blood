@@ -1,8 +1,8 @@
-name: setup-blood
+name: Setup Blood Toolchain
 author: doomisprivate-boop
 description: >-
-  Cross-platform GitHub Action for the Blood compiler toolchain (macOS arm64,
-  Linux x86_64/arm64, Windows x86_64) with SHA-256 verification and v1 package caching.
+  Install the Blood compiler on Linux, macOS, and Windows with SHA-256
+  verification and v1 package caching.
 branding:
   icon: droplet
   color: red
